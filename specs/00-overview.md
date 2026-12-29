@@ -79,6 +79,5 @@ acme acts as a shared substrate for globex and initech. Findings on acme resourc
 | Cloudflare Tunnel             | €0            |
 | GitHub (private repo)         | €0            |
 | Telegram bot                  | €0            |
-| healthchecks.io               | €0            |
 | Anthropic API (Haiku + cache) | ~€3–4         |
 | **Total**                     | **~€4**       |

@@ -8,7 +8,7 @@ Status reflects what is implemented today, not what is designed.
 | Spec | Subject | Status |
 |---|---|---|
 | [`00-overview.md`](00-overview.md) | Goals, principles, budget | reference |
-| [`01-architecture.md`](01-architecture.md) | Components, run loop, deployment | implemented |
+| [`01-architecture.md`](01-architecture.md) | Components, run loop, deployment | implemented, except `/health/nightly` |
 | [`02-tenants.md`](02-tenants.md) | Tenant registry, resource graph | implemented |
 | [`03-systems.md`](03-systems.md) | Adapter contracts per system type | **partial** |
 | [`04-nightly.md`](04-nightly.md) | Nightly sweep, prompt, finding extraction | implemented |

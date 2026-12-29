@@ -41,7 +41,7 @@ Why not a sidecar binary opening the DB read-only:
 
 - `/mcp` — Streamable HTTP MCP transport.
 - `/api/findings` and `/api/findings/:id` — REST.
-- `/health` — unchanged, no auth.
+- `/health` and `/health/nightly` — no auth (`01-architecture.md §Alerting`).
 
 **MCP transport** is Streamable HTTP. Stdio is excluded because the DB does not live on the consuming machine, and we do not want to ship the DB or build an SSH bridge.
 
