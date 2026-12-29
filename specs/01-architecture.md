@@ -318,36 +318,50 @@ The `/etc/watchfire/secrets/` path is covered by the safety hook's secret-read h
 
 ## Alerting (dead-man switch)
 
-`GET /health/nightly` says whether nightlies are succeeding. It is unauthenticated, like
-`/health`, and reads only the `runs` table.
+`GET /health/nightly` says whether nightlies are completing and their digests are being
+sent. It is unauthenticated, like `/health`, reads only the `runs` table and answers with
+`Cache-Control: no-store`.
 
-The newest **finished** nightly is the newest `type='nightly'` row with a status; a run
-still in progress is ignored. The conditions are checked in this order:
+It looks at `type='nightly'` rows. A row without a status is a run in progress, and is
+ignored for up to 2 hours after `started_at`. The conditions are checked in this order:
 
 | Condition | Response |
 |---|---|
-| Newest finished nightly is `error` or `crashed` | `503`, `reason: "failed"` |
+| A row without a status started more than 2 hours ago and is the newest nightly | `503`, `reason: "failed"` |
+| Newest nightly with a status is `error` or `crashed` | `503`, `reason: "failed"` |
+| Newest nightly with a status is `success` or `truncated`, but `error` starts with `telegram:` | `503`, `reason: "undelivered"` |
 | No `success` or `truncated` nightly exists | `503`, `reason: "never"` |
-| The newest one started more than `WATCHFIRE_CATCHUP_STALE_HOURS` + 1 ago | `503`, `reason: "stale"` |
+| The newest `success` or `truncated` nightly started more than `WATCHFIRE_CATCHUP_STALE_HOURS` + 1 ago | `503`, `reason: "stale"` |
 | Otherwise | `200` |
 
 The body is `{ "ok": boolean, "lastSuccessAt": string | null }`, plus `reason` when
-`ok` is false. `lastSuccessAt` is the `started_at` of that run, as ISO 8601 in UTC. No
-error text or finding data is returned, because the route is public.
+`ok` is false. `lastSuccessAt` is the `started_at` of the newest `success` or `truncated`
+nightly, as ISO 8601 in UTC (the column holds UTC without a zone), and is filled whatever
+`ok` says. No error text or finding data is returned, because the route is public.
 
 The staleness window is the catch-up threshold, which already has to cover the longest
-gap of the cron. The extra hour lets a scheduled run finish before the previous one
-counts as stale.
+gap of the cron. The extra hour matters when the threshold equals that gap: it lets a
+scheduled run finish before the previous one counts as stale.
 
-A monitor outside the Watchfire process polls the route and alerts the operator on a
-non-`200` answer, and on getting no answer at all. Which monitor does this is deployment
-configuration.
+A `failed` answer lasts until the next successful nightly. Restarting does not clear it,
+because catch-up only looks at the age of the last success.
+
+A monitor outside the Watchfire process polls the route and alerts the operator when it
+repeatedly answers non-`200` or does not answer, **and when the monitor's own data stops
+arriving**. The alert must not go to Watchfire's own webhook. Which monitor does this is
+deployment configuration.
 
 This replaces the earlier design of an OpenTelemetry heartbeat metric, which was never
 built.
 
-**Known gap**: a monitor on the same host as Watchfire dies with it. Acceptable for v1
-(single-operator, report-only).
+**Known gaps.**
+
+- A sweep that could not see anything still counts as `success`: adapter failures go back
+  to the agent as tool output, and the run completes. So does one that always hits its
+  turn or budget cap (`truncated`).
+- A monitor on the same host as Watchfire dies with it, as do its collector and alerting.
+
+Both are accepted for v1 (single-operator, report-only).
 
 ## Bootstrap (one-time, ~15 min)
 
@@ -377,7 +391,7 @@ After step 4, the operator touches the system only through `./deploy.sh` and the
 
 ## Known limitations
 
-- **Co-located on ops-host with OpenObserve, SigNoz, and NPM.** If the Netcup VPS dies, Watchfire can't tell you OpenObserve died — and a monitor on the same host, so it can't either. Acceptable for v1; add an external ping (healthchecks.io free tier or similar) if this gap starts mattering.
+- **Co-located on ops-host with OpenObserve, SigNoz, and NPM.** If the Netcup VPS dies, Watchfire can't tell you OpenObserve died — and a monitor on the same host dies with it. Acceptable for v1; add an external ping (healthchecks.io free tier or similar) if this gap starts mattering.
 - **Single point of failure.** No redundancy. Acceptable for report-only at this scale.
 - **No realtime for Azure-native signals yet.** Until Azure Monitor action groups are wired to `/webhook/generic`, those only surface in the nightly digest.
 - **Haiku reasoning ceiling.** If Haiku can't correlate cross-tenant issues well enough, specific sub-tasks escalate to Sonnet 4.6 (3× cost). Upgrading the default model to Sonnet would blow the €5 budget; decision point if quality is insufficient after 2 weeks.

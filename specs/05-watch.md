@@ -25,7 +25,7 @@ Three webhook endpoints, per `01-architecture.md`:
 
 All three mount on the same HTTP server that exposes `/health` and `/health/nightly` on `:8080`. No other endpoints exist in v1.
 
-Watch has **no catch-up mechanism**. If Watchfire is down when a webhook fires, the alert is lost — OpenObserve's retry window is short and we do not persist pre-arrival webhooks. The nightly sweep is the backstop: anything a lost webhook would have surfaced gets caught within 24h. Documented as a known limitation; paired with the healthchecks.io dead-man's-switch in 01.
+Watch has **no catch-up mechanism**. If Watchfire is down when a webhook fires, the alert is lost — OpenObserve's retry window is short and we do not persist pre-arrival webhooks. The nightly sweep is the backstop: anything a lost webhook would have surfaced gets caught by the next one. Documented as a known limitation.
 
 ## Intake
 
@@ -257,7 +257,7 @@ The wallclock cap (60s) maps to `status='truncated'` if it trips. An in-flight t
 2. If `verdict='page'` AND rate-limit check passes: send Telegram 🚨 (format per `07-reporting.md`).
 3. Archive transcript to `/var/lib/watchfire/transcripts/<run_id>.jsonl`.
 
-No retention sweep in watch — that's a nightly responsibility. No healthchecks ping — watch is event-driven, not a heartbeat signal.
+No retention sweep in watch — that's a nightly responsibility. Watch runs do not count towards `/health/nightly` — watch is event-driven, not a heartbeat signal.
 
 ## Module layout
 
