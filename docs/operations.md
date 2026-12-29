@@ -33,6 +33,7 @@ None of this touches your infrastructure. The only writes are mutes, which chang
 | 🌙 digest in Telegram | The nightly ran, and what it found |
 | 🚨 page in Telegram | A real-time alert survived triage |
 | `GET /health` | `{"ok":true}` when the process is up |
+| `GET /health/nightly` | `200` while nightlies succeed and their digests are sent, otherwise `503` with a reason |
 | The dashboard | Findings, runs, mutes, cost and adapter health, live |
 | The REST API | The same data as JSON |
 | `/var/lib/watchfire/transcripts/<run_id>.jsonl` | The definitive record of what the agent did in one run |
@@ -332,21 +333,22 @@ find /var/lib/watchfire/transcripts -name '*.jsonl' -mtime +365 -delete
 
 ## Alerting
 
-Watchfire does not yet emit a heartbeat, so **nothing inside Watchfire will tell you that Watchfire
-itself has stopped.** Until it does, add a check from outside the host:
+**Nothing inside Watchfire will tell you that Watchfire itself has stopped.** Point a monitor
+outside the process at `GET /health/nightly` (no authentication). It answers `503` with a
+`reason` of `failed`, `undelivered`, `never` or `stale`; the rules are in
+[spec 01 §Alerting](../specs/01-architecture.md). Alert when it repeatedly answers non-`200`
+or does not answer, and when the monitor's own data stops arriving.
 
-- an uptime monitor on `GET /health`, and
-- an alert if `GET /api/runs` shows no `success` or `truncated` nightly in the last
-  25 hours.
+A `failed` state lasts until the next successful nightly.
 
-Run that check somewhere other than the host Watchfire lives on. A monitor that dies with
-the thing it watches is not a monitor.
+Run the monitor somewhere other than the host Watchfire lives on if you can. A monitor that
+dies with the thing it watches is not a monitor.
 
 ## Known limitations
 
 These are by design, not defects:
 
-- **No dead-man's switch is built in** — see [Alerting](#alerting).
+- **No dead-man's switch is built in** — an outside monitor is needed, see [Alerting](#alerting).
 - **Webhooks that arrive while the container is down are lost.** The next nightly
   sweep is the backstop.
 - **Triage is first come, first served.** A critical alert can queue behind warnings.

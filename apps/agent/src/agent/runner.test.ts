@@ -102,6 +102,14 @@ describe('runAgent — terminal status', () => {
     expect(result.status).toBe('truncated');
   });
 
+  it("reports 'error' when a success result carries an API error", async () => {
+    scriptedMessages = [resultMessage({ subtype: 'success', is_error: true })];
+
+    const result = await run(20);
+
+    expect(result.status).toBe('error');
+  });
+
   it("reports 'success' for a normal short run", async () => {
     scriptedMessages = [resultMessage({ subtype: 'success', num_turns: 3 })];
 

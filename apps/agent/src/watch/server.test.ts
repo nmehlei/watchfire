@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Tenant } from '../config/types.js';
+import { completeRun, insertRun, openMemoryDb } from '../memory/index.js';
 import { BoundedSerialQueue } from './queue.js';
 import { createWatchServer, type WatchEnqueuePayload } from './server.js';
 
@@ -46,6 +47,38 @@ describe('watch server', () => {
     const resp = await app.inject({ method: 'GET', url: '/health' });
     expect(resp.statusCode).toBe(200);
     expect(resp.json()).toEqual({ ok: true });
+    await app.close();
+  });
+
+  it('GET /health/nightly → 503 and uncached without a successful nightly', async () => {
+    const app = createWatchServer({
+      tenants: TENANTS,
+      queue,
+      signature: {},
+      nightly: { db: openMemoryDb(), staleHours: 76 },
+    });
+    const resp = await app.inject({ method: 'GET', url: '/health/nightly' });
+    expect(resp.statusCode).toBe(503);
+    expect(resp.headers['cache-control']).toBe('no-store');
+    expect(resp.json()).toEqual({ ok: false, reason: 'never', lastSuccessAt: null });
+    await app.close();
+  });
+
+  it('GET /health/nightly → 200 after a successful nightly', async () => {
+    const db = openMemoryDb();
+    completeRun(db, insertRun(db, { type: 'nightly', trigger: 'cron' }), {
+      status: 'success',
+      findingCount: 0,
+    });
+    const app = createWatchServer({
+      tenants: TENANTS,
+      queue,
+      signature: {},
+      nightly: { db, staleHours: 76 },
+    });
+    const resp = await app.inject({ method: 'GET', url: '/health/nightly' });
+    expect(resp.statusCode).toBe(200);
+    expect(resp.json()).toMatchObject({ ok: true });
     await app.close();
   });
 

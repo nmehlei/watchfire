@@ -10,6 +10,7 @@ import { registerRunsRoutes } from '../api/rest/runs.js';
 import type { ApiAuditLogger } from '../api/shared/audit.js';
 import type { ResourceGraph, Tenant } from '../config/types.js';
 import type { Db } from '../memory/index.js';
+import { getNightlyHealth } from '../memory/nightly-health.js';
 import type { BoundedSerialQueue } from './queue.js';
 import {
   parseOpenObservePayload,
@@ -36,6 +37,11 @@ export interface ServerConfig {
    * `POST /webhook/telegram`; absent → 501 stub.
    */
   telegram?: ReturnType<typeof createTelegramHandler>;
+  /**
+   * When provided, mount the unauthenticated `GET /health/nightly`
+   * (spec 01 §Alerting).
+   */
+  nightly?: { db: Db; staleHours: number };
   /** Logger injection; default false keeps test output quiet. */
   logger?: boolean;
   /** Seconds advertised in Retry-After when the queue is full. Default 30. */
@@ -97,6 +103,17 @@ export function createWatchServer(config: ServerConfig): FastifyInstance {
   );
 
   app.get('/health', async () => ({ ok: true }));
+
+  const { nightly } = config;
+  if (nightly) {
+    app.get('/health/nightly', async (_req, reply) => {
+      const health = getNightlyHealth(nightly.db, { staleHours: nightly.staleHours });
+      return reply
+        .code(health.ok ? 200 : 503)
+        .header('cache-control', 'no-store')
+        .send(health);
+    });
+  }
 
   app.post('/webhook/openobserve', async (req, reply) => {
     const raw = req.rawBody ?? '';

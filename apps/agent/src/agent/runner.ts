@@ -214,7 +214,11 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
         tokensOut = usage?.output_tokens ?? 0;
         tokensCached = usage?.cache_read_input_tokens ?? 0;
 
-        if (msg.subtype === 'success') {
+        if (msg.subtype === 'success' && msg.is_error) {
+          // API failures (bad key, no credit) can arrive as a "successful" result.
+          terminalStatus = 'error';
+          errorMessage = 'result subtype=success with is_error';
+        } else if (msg.subtype === 'success') {
           // A successful result is a success even if it used every available
           // turn — `num_turns` counts all conversation turns, so comparing it
           // to `maxTurns` mislabels completed sweeps. A real cap hit arrives as
