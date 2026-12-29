@@ -255,6 +255,7 @@ async function main(): Promise<void> {
     tenants,
     queue,
     signature,
+    nightly: { db, staleHours: env.catchupStaleHours },
     ...(telegramHandler ? { telegram: telegramHandler } : {}),
     ...(env.apiToken
       ? {
