@@ -240,8 +240,13 @@ export async function runAgent(input: RunAgentInput): Promise<RunAgentResult> {
       }
     }
   } catch (err) {
-    terminalStatus = 'error';
-    errorMessage = err instanceof Error ? err.message : String(err);
+    // The SDK also throws after any result with is_error, including the turn and
+    // budget caps. A capped run is already classified as truncated; keep that.
+    // (The cast undoes narrowing: the loop assigns this inside the try.)
+    if ((terminalStatus as RunAgentResult['status']) !== 'truncated') {
+      terminalStatus = 'error';
+      errorMessage = err instanceof Error ? err.message : String(err);
+    }
   } finally {
     if (wallclockTimer) clearTimeout(wallclockTimer);
     if (transcriptWriter) await transcriptWriter.close();

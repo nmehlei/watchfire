@@ -67,6 +67,16 @@ describe('getNightlyHealth', () => {
     expect(health()).toMatchObject({ ok: false, reason: 'undelivered' });
   });
 
+  it('reports undelivered, not never, when the only digest was not sent', () => {
+    nightly(db, 2, 'truncated', 'telegram: 401 Unauthorized');
+    expect(health()).toMatchObject({ ok: false, reason: 'undelivered' });
+  });
+
+  it('reports failed when the only nightly is hung', () => {
+    nightly(db, 3, null);
+    expect(health()).toMatchObject({ ok: false, reason: 'failed', lastSuccessAt: null });
+  });
+
   it('turns stale only after the threshold plus one hour', () => {
     nightly(db, 77, 'success');
     expect(health().ok).toBe(true);

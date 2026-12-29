@@ -8,12 +8,16 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 
 // Messages the mocked query() will yield; set per test.
 let scriptedMessages: SDKMessage[] = [];
+// When set, the mocked query() throws it after the messages, as the real SDK does
+// after any result with is_error.
+let scriptedThrow: Error | null = null;
 
 vi.mock(import('@anthropic-ai/claude-agent-sdk'), async (importOriginal) => ({
   ...(await importOriginal()),
   query: () =>
     (async function* () {
       for (const msg of scriptedMessages) yield msg;
+      if (scriptedThrow) throw scriptedThrow;
     })(),
 }));
 
@@ -71,6 +75,7 @@ function toolResultMessage(text: string): SDKMessage {
 describe('runAgent — terminal status', () => {
   beforeEach(() => {
     scriptedMessages = [];
+    scriptedThrow = null;
   });
 
   it("reports 'success' when the SDK succeeds having used every available turn", async () => {
@@ -108,6 +113,29 @@ describe('runAgent — terminal status', () => {
     const result = await run(20);
 
     expect(result.status).toBe('error');
+  });
+
+  it.each(['error_max_turns', 'error_max_budget_usd'])(
+    "stays 'truncated' when the SDK also throws after %s",
+    async (subtype) => {
+      scriptedMessages = [resultMessage({ subtype, is_error: true })];
+      scriptedThrow = new Error('Claude Code returned an error result: limit reached');
+
+      const result = await run(20);
+
+      expect(result.status).toBe('truncated');
+      expect(result.error).toBeNull();
+    },
+  );
+
+  it("keeps the provider's reason when the SDK throws after an API error", async () => {
+    scriptedMessages = [resultMessage({ subtype: 'success', is_error: true })];
+    scriptedThrow = new Error('Credit balance is too low');
+
+    const result = await run(20);
+
+    expect(result.status).toBe('error');
+    expect(result.error).toBe('Credit balance is too low');
   });
 
   it("reports 'success' for a normal short run", async () => {
