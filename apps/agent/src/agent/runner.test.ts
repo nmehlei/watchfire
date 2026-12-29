@@ -124,7 +124,7 @@ describe('runAgent — terminal status', () => {
       const result = await run(20);
 
       expect(result.status).toBe('truncated');
-      expect(result.error).toBeNull();
+      expect(result.error).toBeUndefined();
     },
   );
 
