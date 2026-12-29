@@ -64,8 +64,7 @@ All three share one tenant registry, one SQLite handle, one Telegram client, one
 6. Format digest with new findings on top, ongoing below, resolved at the bottom.
 7. Post digest to Telegram.
 8. Update `runs` row: `completed_at`, `status`, `finding_count`, `tokens_{in,out,cached}`, `transcript_path`.
-9. Ping healthchecks.io heartbeat.
-10. Archive transcript to `/var/lib/watchfire/transcripts/`.
+9. Archive transcript to `/var/lib/watchfire/transcripts/`.
 
 **Model**: `claude-haiku-4-5` with prompt caching on system prompt + tenant config (reused every turn).
 **Budget**: ~20 agent turns, ~€0.10–0.15 per night.
@@ -74,7 +73,8 @@ All three share one tenant registry, one SQLite handle, one Telegram client, one
 
 - `POST /webhook/openobserve` — receives OO alert, validates signature, matches alert to tenant(s), spawns a short agent run via `runWatch(alert)`.
 - `POST /webhook/generic` — reserved for future sources (Azure Monitor, Stripe, etc.).
-- `GET /health` — for tunnel + healthchecks.
+- `GET /health` — liveness: the process is up.
+- `GET /health/nightly` — whether the nightly sweep is working (see §Alerting).
 
 `runWatch(alert)` inserts a `runs` row with `type='watch'`, `trigger='webhook'`, runs the triage prompt (~8 turns, 60s wallclock cap), decides page/defer/drop, updates the row. Pages go out as 🚨 Telegram messages.
 
@@ -318,13 +318,36 @@ The `/etc/watchfire/secrets/` path is covered by the safety hook's secret-read h
 
 ## Alerting (dead-man switch)
 
-Watchfire emits an OpenTelemetry heartbeat metric at the end of each successful nightly (`watchfire.nightly.completed`, tagged `status=success|truncated`, `run_id`). SigNoz — which already runs on ops-host — is configured with one alert: if no heartbeat is seen in 25 hours, it emails the operator.
+`GET /health/nightly` says whether nightlies are succeeding. It is unauthenticated, like
+`/health`, and reads only the `runs` table.
 
-Replaces the previous design of an external `healthchecks.io` dead-man switch. One less external service; one alerting surface already under our control.
+The newest **finished** nightly is the newest `type='nightly'` row with a status; a run
+still in progress is ignored. The conditions are checked in this order:
 
-**Known gap**: SigNoz runs on the same host as Watchfire. If ops-host goes fully dark, SigNoz dies with it and the dead-man never fires. Acceptable for v1 (single-operator, report-only); an external ping (healthchecks.io free tier or equivalent) can be added later if the risk materializes. See spec 09 §Known limitations.
+| Condition | Response |
+|---|---|
+| Newest finished nightly is `error` or `crashed` | `503`, `reason: "failed"` |
+| No `success` or `truncated` nightly exists | `503`, `reason: "never"` |
+| The newest one started more than `WATCHFIRE_CATCHUP_STALE_HOURS` + 1 ago | `503`, `reason: "stale"` |
+| Otherwise | `200` |
 
-Wiring (Otel exporter endpoint + alert rule) lives in `docs/operations.md §Alerting`.
+The body is `{ "ok": boolean, "lastSuccessAt": string | null }`, plus `reason` when
+`ok` is false. `lastSuccessAt` is the `started_at` of that run, as ISO 8601 in UTC. No
+error text or finding data is returned, because the route is public.
+
+The staleness window is the catch-up threshold, which already has to cover the longest
+gap of the cron. The extra hour lets a scheduled run finish before the previous one
+counts as stale.
+
+A monitor outside the Watchfire process polls the route and alerts the operator on a
+non-`200` answer, and on getting no answer at all. Which monitor does this is deployment
+configuration.
+
+This replaces the earlier design of an OpenTelemetry heartbeat metric, which was never
+built.
+
+**Known gap**: a monitor on the same host as Watchfire dies with it. Acceptable for v1
+(single-operator, report-only).
 
 ## Bootstrap (one-time, ~15 min)
 
@@ -354,7 +377,7 @@ After step 4, the operator touches the system only through `./deploy.sh` and the
 
 ## Known limitations
 
-- **Co-located on ops-host with OpenObserve, SigNoz, and NPM.** If the Netcup VPS dies, Watchfire can't tell you OpenObserve died — and the SigNoz-based dead-man check lives on the same host, so it can't either. Acceptable for v1; add an external ping (healthchecks.io free tier or similar) if this gap starts mattering.
+- **Co-located on ops-host with OpenObserve, SigNoz, and NPM.** If the Netcup VPS dies, Watchfire can't tell you OpenObserve died — and a monitor on the same host, so it can't either. Acceptable for v1; add an external ping (healthchecks.io free tier or similar) if this gap starts mattering.
 - **Single point of failure.** No redundancy. Acceptable for report-only at this scale.
 - **No realtime for Azure-native signals yet.** Until Azure Monitor action groups are wired to `/webhook/generic`, those only surface in the nightly digest.
 - **Haiku reasoning ceiling.** If Haiku can't correlate cross-tenant issues well enough, specific sub-tasks escalate to Sonnet 4.6 (3× cost). Upgrading the default model to Sonnet would blow the €5 budget; decision point if quality is insufficient after 2 weeks.

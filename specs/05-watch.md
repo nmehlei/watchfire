@@ -23,7 +23,7 @@ Three webhook endpoints, per `01-architecture.md`:
 - `POST /webhook/telegram` — operator command surface (mute / unmute / mutes / help). Does NOT spawn an agent run; dispatches synchronously into the bot command handler. See `specs/10-telegram-control.md` for command semantics.
 - `POST /webhook/generic` — reserved for future sources. Schema defined when the first concrete user lands; no-op until then.
 
-All three mount on the same HTTP server that exposes `/health` on `:8080`. No other endpoints exist in v1.
+All three mount on the same HTTP server that exposes `/health` and `/health/nightly` on `:8080`. No other endpoints exist in v1.
 
 Watch has **no catch-up mechanism**. If Watchfire is down when a webhook fires, the alert is lost — OpenObserve's retry window is short and we do not persist pre-arrival webhooks. The nightly sweep is the backstop: anything a lost webhook would have surfaced gets caught within 24h. Documented as a known limitation; paired with the healthchecks.io dead-man's-switch in 01.
 

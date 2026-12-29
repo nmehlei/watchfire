@@ -197,7 +197,6 @@ After the agent loop exits:
 4. Post to Telegram.
 5. Run retention sweep (06).
 6. Archive transcript to `/var/lib/watchfire/transcripts/<run_id>.jsonl`.
-7. Ping healthchecks.io.
 
 On `error`, steps 2 is skipped; all others still run. Partial findings are still persisted. The digest surfaces the error prominently (07's responsibility).
 
